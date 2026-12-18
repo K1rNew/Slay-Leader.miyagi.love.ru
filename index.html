@@ -206,6 +206,7 @@ textarea{resize:vertical;min-height:74px}
 .vote-btn{min-width:126px;min-height:42px;padding:0 16px;border:1px solid rgba(46,230,139,.4);border-radius:11px;background:rgba(46,230,139,.1);color:#d9ffea;font-size:12px;font-weight:800;cursor:pointer;transition:transform .25s var(--ease),background .25s}
 .vote-btn:hover{transform:translateY(-2px);background:rgba(46,230,139,.2)}
 .vote-btn.voted{border-color:var(--gold);background:linear-gradient(135deg,#d9bd74,var(--gold));color:#101408}
+.vote-btn:disabled{cursor:not-allowed;border-color:var(--line);background:rgba(255,255,255,.03);color:var(--muted-2)}
 .empty{padding:48px 24px;border:1px dashed var(--line);border-radius:18px;text-align:center;color:var(--muted)}
 .empty b{display:block;margin-bottom:8px;color:var(--text);font-family:var(--serif);font-size:22px;font-weight:400}
 .vote-hint{margin-top:18px;color:var(--muted-2);font-size:11px}
@@ -371,9 +372,9 @@ textarea{resize:vertical;min-height:74px}
       <div class="stone-stage">
         <div class="stone-top"><span>SLAY LEADER • LIVE</span><span class="live"><i></i> в сети</span></div>
         <div class="leader">
-          <div class="leader-avatar" id="leaderAvatar" aria-label="Александр Папанов"></div>
+          <div class="leader-avatar" id="leaderAvatar" aria-label="Александр"></div>
           <span class="leader-kicker">ВЕДУЩИЙ ПРЕМИИ</span>
-          <span class="leader-name" id="hostNameHero">Александр Папанов</span>
+          <span class="leader-name" id="hostNameHero">Александр</span>
           <span class="leader-line"></span>
           <span class="leader-role">создатель и ведущий slay Leader</span>
         </div>
@@ -384,7 +385,7 @@ textarea{resize:vertical;min-height:74px}
         </div>
       </div>
       <div class="float-note note-a"><span>✦</span><div><b>Каждый месяц</b><small>новые герои и истории</small></div></div>
-      <div class="float-note note-b"><span>♛</span><div><b>Один ведущий</b><small>Александр Папанов</small></div></div>
+      <div class="float-note note-b"><span>♛</span><div><b>Один ведущий</b><small id="hostNoteHero">Александр</small></div></div>
     </div>
   </section>
 
@@ -422,7 +423,7 @@ textarea{resize:vertical;min-height:74px}
       <span class="eyebrow" id="voteStatus" style="margin:0">ГОЛОСОВАНИЕ ОТКРЫТО</span>
     </div>
     <div class="vote-grid" id="voteGrid"></div>
-    <p class="vote-hint">Голоса и аккаунты хранятся в этом браузере. Уникальность имени и фамилии проверяется при входе.</p>
+    <p class="vote-hint" id="voteHint">Голоса и аккаунты хранятся в этом браузере. Уникальность имени и фамилии проверяется при входе.</p>
   </section>
 </main>
 
@@ -680,6 +681,10 @@ textarea{resize:vertical;min-height:74px}
     start.setDate(start.getDate() - offset);
     return { now, slay, start, offset };
   }
+  function votingOpen() {
+    const { now, slay, start } = cycleDates();
+    return now >= start && now < slay;
+  }
   function updateCountdown() {
     const { now, slay, start, offset } = cycleDates();
     const open = now >= start && now < slay;
@@ -716,7 +721,10 @@ textarea{resize:vertical;min-height:74px}
     if (user) $("#userName").textContent = user.first + " " + user.last;
     chip.classList.toggle("admin", isAdmin());
     document.title = state.settings.title + " — премия месяца";
-    $("#hostNameHero").textContent = state.settings.host;
+    const hostFirst = String(state.settings.host || "").trim().split(/\s+/)[0] || ADMIN_FIRST;
+    $("#hostNameHero").textContent = hostFirst;
+    $("#hostNoteHero").textContent = hostFirst;
+    $("#leaderAvatar").setAttribute("aria-label", hostFirst);
     $("#hostNameAbout").textContent = state.settings.host;
     $("#aboutText").textContent = state.settings.about;
   }
@@ -744,7 +752,14 @@ textarea{resize:vertical;min-height:74px}
     const counts = votesFor(cat.id);
     const user = currentUser();
     const myVote = user && user.votes ? user.votes[cat.id] : null;
-    $("#voteStatus").textContent = user ? `ВЫ ГОЛОСУЕТЕ КАК: ${user.first} ${user.last}` : "ГОЛОСОВАНИЕ ОТКРЫТО";
+    const { start, slay } = cycleDates();
+    const open = votingOpen();
+    $("#voteStatus").textContent = open
+      ? (user ? `ВЫ ГОЛОСУЕТЕ КАК: ${user.first} ${user.last}` : "ГОЛОСОВАНИЕ ОТКРЫТО")
+      : "ГОЛОСОВАНИЕ ЗАКРЫТО";
+    $("#voteHint").textContent = open
+      ? "Голосование открыто до " + dateLabel(slay) + ". Один голос в каждой номинации — его можно изменить."
+      : "Голосование откроется " + dateLabel(start) + " — за 6 дней до слэйя " + dateLabel(slay) + ".";
     const grid = $("#voteGrid");
     if (!cat.nominees || !cat.nominees.length) {
       grid.innerHTML = `<div class="empty"><b>Участников пока нет</b>Администратор добавит их в админ-панели. Зайди позже или добавь их сам, если ты Александр Папанов.</div>`;
@@ -754,11 +769,14 @@ textarea{resize:vertical;min-height:74px}
       const url = safeUrl(n.video);
       const initials = String(n.title || "?").trim().slice(0, 2).toLocaleUpperCase("ru-RU");
       const count = counts[n.id] || 0;
+      const button = open
+        ? `<button class="vote-btn ${myVote === n.id ? "voted" : ""}" type="button" data-action="vote" data-id="${esc(n.id)}">${myVote === n.id ? "✓ Ваш голос" : "Голосовать"}</button>`
+        : `<button class="vote-btn" type="button" disabled>Голосование закрыто</button>`;
       return `<article class="nominee">
         <div class="nominee-mark">${esc(initials)}</div>
         <div class="nominee-info"><b>${esc(n.title)}</b>${n.sub || n.note ? `<small>${esc([n.sub, n.note].filter(Boolean).join(" • "))}</small>` : ""}${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">▶ Смотреть видео</a>` : ""}</div>
         <div class="vote-count"><strong>${count}</strong><span>голосов</span></div>
-        <button class="vote-btn ${myVote === n.id ? "voted" : ""}" type="button" data-action="vote" data-id="${esc(n.id)}">${myVote === n.id ? "✓ Ваш голос" : "Голосовать"}</button>
+        ${button}
       </article>`;
     }).join("");
   }
@@ -895,6 +913,7 @@ textarea{resize:vertical;min-height:74px}
     $("#vote").scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function castVote(nomineeId) {
+    if (!votingOpen()) { toast("Голосование откроется " + dateLabel(cycleDates().start) + "."); return; }
     const user = currentUser();
     if (!user) { openAuth(); toast("Сначала войди по имени и фамилии."); return; }
     const cat = categoryById(voteCategoryId);
@@ -1134,7 +1153,12 @@ textarea{resize:vertical;min-height:74px}
   // данные не теряются при закрытии вкладки или перезапуске сайта
   window.addEventListener("pagehide", () => { clearTimeout(saveTimer); save(true); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(saveTimer); save(true); } });
-  window.setInterval(updateCountdown, 1000);
+  let lastVotingState = votingOpen();
+  window.setInterval(() => {
+    updateCountdown();
+    const open = votingOpen();
+    if (open !== lastVotingState) { lastVotingState = open; renderVote(); }
+  }, 1000);
 
   renderAll();
 })();
